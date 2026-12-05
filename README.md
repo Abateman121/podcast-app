@@ -133,6 +133,7 @@ Everything that has been added or changed, newest first. Each version is a git t
 
 | Version | Date | Highlights |
 |---|---|---|
+| v0.0.26 | 2026-12-05 | The ad scanner frees its Whisper model from the GPU after 10 idle minutes |
 | v0.0.25 | 2026-11-19 | The page is always checked for a newer version, so an update shows on the next load |
 | v0.0.24 | 2026-11-18 | Browser Back and Forward buttons work; every screen has its own address |
 | v0.0.23 | 2026-11-18 | Tag ad: Play on the end time plays from that time |
@@ -149,6 +150,10 @@ Everything that has been added or changed, newest first. Each version is a git t
 | v0.0.12 | 2026-11-10 | Image built by GitHub Actions and published to ghcr.io |
 | v0.0.11 | 2026-11-10 | Better ad detection rules, saved transcripts, Re-scan ads |
 | v0.0.1 | 2026-11-10 | Downloads queue, OPML import, Apple/Spotify/Amazon/YouTube links, delete shows |
+
+### v0.0.26 (2026-12-05)
+- The ad scanner frees its Whisper model after 10 minutes with no scans (#59). On a GPU this gives back about three quarters of the memory it held around the clock (measured: 394 MiB loaded, 106 MiB after). The next scan loads the model again, which takes a few seconds. The CUDA context (about 100 MiB) stays until the app restarts, so the app still shows in `nvidia-smi`. Set `WHISPER_IDLE_MINUTES` to change the wait, or `0` to keep the model loaded.
+- New `tests/check_edit.py`: checks for Tag ad, Not an ad, editing a range's start and end, Re-scan ads, and the page cache headers. Check [6] fails until #58 is fixed.
 
 ### v0.0.25 (2026-11-19)
 - The server now tells browsers to check for a newer page (`Cache-Control: no-cache` on `index.html` and the manifest). After an update, the next load or refresh shows the new version. A hard refresh is no longer needed. Audio and icons are not affected.
@@ -292,6 +297,7 @@ The app icon is in the repo at `app/static/icon.png` (256 x 256), with the vecto
 | `WHISPER_MODEL` | `small.en` | Whisper model used for transcription |
 | `WHISPER_DEVICE` | `cuda` | `cuda` or `cpu` |
 | `WHISPER_COMPUTE` | `int8` | Whisper compute type |
+| `WHISPER_IDLE_MINUTES` | `10` | Free the Whisper model after this many minutes with no scans. `0` keeps it loaded |
 | `REFRESH_MINUTES` | `30` | How often feeds are checked |
 | `AUTO_DOWNLOAD_LATEST` | `5` | Default for **Keep N downloaded**: newest unplayed episodes per show kept on disk |
 | `CLEANUP_HOURS` | `12` | Hours after an episode is finished before its file is deleted. `0` turns cleanup off |
@@ -311,5 +317,5 @@ The `/data` volume holds the SQLite database, downloaded audio, saved transcript
 - **Backend:** Python, FastAPI, SQLite (`app/main.py`, `feeds.py`, `sources.py`, `workers.py`, `adscan.py`, `db.py`, plus `fingerprint.py`, `markers.py`, `adlearn.py`, and `repeats.py` for intro/outro detection, learning from tagged ads, and finding repeated audio, `playlists.py`, `overcast.py`, and `silence.py` for Shorten Silence)
 - **Frontend:** a single static page, `app/static/index.html`, with no build step
 - **Workers:** eight background threads for feed refresh, downloading, ad scanning, intro/outro detection, matching tagged ads, finding pauses, finding repeated audio, and cleanup of played files. Only the ad scan uses the GPU.
-- **Tests:** `tests/check_silence.py` (server, inside the container) and `tests/silence_rules.test.js` (player rate schedule, in node). The commands are at the top of each file.
+- **Tests:** `tests/check_silence.py` and `tests/check_edit.py` (server, inside the container) and `tests/silence_rules.test.js` (player rate schedule, in node). The commands are at the top of each file.
 - **Image:** Nvidia CUDA runtime base with ffmpeg, built and published by GitHub Actions

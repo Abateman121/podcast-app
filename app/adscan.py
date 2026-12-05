@@ -1,7 +1,12 @@
+import gc
 import os
 import re
+import time
 
 _model = None
+_last_used = 0.0
+# Free the model after this long with no scans. 0 keeps it loaded.
+IDLE_SECONDS = float(os.environ.get("WHISPER_IDLE_MINUTES", "10")) * 60
 
 # Phrases that usually open an ad read.
 START_PATTERNS = [
@@ -37,7 +42,7 @@ MAX_AD_SECONDS = 240.0
 
 
 def get_model():
-    global _model
+    global _model, _last_used
     if _model is None:
         from faster_whisper import WhisperModel
 
@@ -46,7 +51,24 @@ def get_model():
             device=os.environ.get("WHISPER_DEVICE", "cuda"),
             compute_type=os.environ.get("WHISPER_COMPUTE", "int8"),
         )
+        print("[scan] Whisper model loaded")
+    _last_used = time.monotonic()
     return _model
+
+
+def release_if_idle():
+    """Free the model (and most of its GPU memory) after IDLE_SECONDS with no scans. The next scan loads it again.
+
+    Called by the scan worker between scans, so it never runs while a scan is using the model.
+    The CUDA context itself (about 100 MiB) stays until the process exits.
+    """
+    global _model
+    if _model is None or IDLE_SECONDS <= 0 or time.monotonic() - _last_used < IDLE_SECONDS:
+        return False
+    _model = None
+    gc.collect()
+    print(f"[scan] Whisper model freed after {IDLE_SECONDS / 60:g} idle minutes")
+    return True
 
 
 def classify(text):
@@ -146,12 +168,16 @@ def debug_hits(segments):
 
 def scan(file_path, on_progress=None, anchors=None):
     """Returns (ad_ranges, transcript_segments). anchors are phrases learned from hand-tagged ads."""
+    global _last_used
     model = get_model()
-    seg_iter, info = model.transcribe(file_path, beam_size=1, vad_filter=True)
-    total = float(getattr(info, "duration", 0) or 0)
-    segments = []
-    for seg in seg_iter:
-        segments.append({"start": round(seg.start, 2), "end": round(seg.end, 2), "text": seg.text})
-        if on_progress and total > 0:
-            on_progress(min(1.0, seg.end / total))
+    try:
+        seg_iter, info = model.transcribe(file_path, beam_size=1, vad_filter=True)
+        total = float(getattr(info, "duration", 0) or 0)
+        segments = []
+        for seg in seg_iter:
+            segments.append({"start": round(seg.start, 2), "end": round(seg.end, 2), "text": seg.text})
+            if on_progress and total > 0:
+                on_progress(min(1.0, seg.end / total))
+    finally:
+        _last_used = time.monotonic()  # the idle time starts when a scan ends, not when it starts
     return find_ad_ranges(segments, anchors), segments

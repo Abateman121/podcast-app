@@ -77,6 +77,7 @@ def scan_loop():
     while True:
         row = next_episode("downloaded")
         if row is None:
+            adscan.release_if_idle()
             time.sleep(3)
             continue
         episode_id = row["id"]
