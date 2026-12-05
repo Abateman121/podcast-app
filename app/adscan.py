@@ -7,6 +7,8 @@ _model = None
 _last_used = 0.0
 # Free the model after this long with no scans. 0 keeps it loaded.
 IDLE_SECONDS = float(os.environ.get("WHISPER_IDLE_MINUTES", "10")) * 60
+# Multilingual models (large-v3-turbo) detect the language unless told; the .en models are English only.
+LANGUAGE = os.environ.get("WHISPER_LANGUAGE", "en") or None
 
 # Phrases that usually open an ad read.
 START_PATTERNS = [
@@ -47,7 +49,7 @@ def get_model():
         from faster_whisper import WhisperModel
 
         _model = WhisperModel(
-            os.environ.get("WHISPER_MODEL", "small.en"),
+            os.environ.get("WHISPER_MODEL", "large-v3-turbo"),
             device=os.environ.get("WHISPER_DEVICE", "cuda"),
             compute_type=os.environ.get("WHISPER_COMPUTE", "int8"),
         )
@@ -166,16 +168,42 @@ def debug_hits(segments):
     return hits
 
 
+def sentences(seg):
+    """Split one Whisper segment into sentences, timed from its words.
+
+    large-v3-turbo returns long segments (several sentences). The ad rules and learned phrases work
+    per segment, so a phrase split across two long segments was missed and ad edges snapped to the
+    segment start. One segment per sentence matches what small.en produced, with word-accurate times.
+    """
+    words = getattr(seg, "words", None)
+    if not words:
+        return [{"start": round(seg.start, 2), "end": round(seg.end, 2), "text": seg.text}]
+    out, current = [], []
+    for w in words:
+        current.append(w)
+        if w.word.strip().endswith((".", "?", "!")):
+            out.append(current)
+            current = []
+    if current:
+        out.append(current)
+    return [
+        {"start": round(p[0].start, 2), "end": round(p[-1].end, 2), "text": "".join(w.word for w in p)}
+        for p in out
+    ]
+
+
 def scan(file_path, on_progress=None, anchors=None):
     """Returns (ad_ranges, transcript_segments). anchors are phrases learned from hand-tagged ads."""
     global _last_used
     model = get_model()
     try:
-        seg_iter, info = model.transcribe(file_path, beam_size=1, vad_filter=True)
+        seg_iter, info = model.transcribe(
+            file_path, beam_size=1, vad_filter=True, language=LANGUAGE, word_timestamps=True
+        )
         total = float(getattr(info, "duration", 0) or 0)
         segments = []
         for seg in seg_iter:
-            segments.append({"start": round(seg.start, 2), "end": round(seg.end, 2), "text": seg.text})
+            segments.extend(sentences(seg))
             if on_progress and total > 0:
                 on_progress(min(1.0, seg.end / total))
     finally:

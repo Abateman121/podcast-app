@@ -16,7 +16,7 @@ services:
       HOST_CONTAINERNAME: "podcast-app"
       NVIDIA_VISIBLE_DEVICES: "all"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility"
-      WHISPER_MODEL: "small.en"
+      WHISPER_MODEL: "large-v3-turbo"
       WHISPER_DEVICE: "cuda"
       WHISPER_COMPUTE: "int8"
       REFRESH_MINUTES: "30"

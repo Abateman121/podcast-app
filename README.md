@@ -133,6 +133,7 @@ Everything that has been added or changed, newest first. Each version is a git t
 
 | Version | Date | Highlights |
 |---|---|---|
+| v0.0.27 | 2026-12-05 | Ad scanner uses Whisper large-v3-turbo for more accurate transcripts |
 | v0.0.26 | 2026-12-05 | The ad scanner frees its Whisper model from the GPU after 10 idle minutes |
 | v0.0.25 | 2026-11-19 | The page is always checked for a newer version, so an update shows on the next load |
 | v0.0.24 | 2026-11-18 | Browser Back and Forward buttons work; every screen has its own address |
@@ -150,6 +151,11 @@ Everything that has been added or changed, newest first. Each version is a git t
 | v0.0.12 | 2026-11-10 | Image built by GitHub Actions and published to ghcr.io |
 | v0.0.11 | 2026-11-10 | Better ad detection rules, saved transcripts, Re-scan ads |
 | v0.0.1 | 2026-11-10 | Downloads queue, OPML import, Apple/Spotify/Amazon/YouTube links, delete shows |
+
+### v0.0.27 (2026-12-05)
+- The ad scanner now uses Whisper **large-v3-turbo** instead of `small.en` (#61). Transcripts are more accurate (names, web addresses, about 2% more words caught). On a Tesla P4 a 30-minute episode takes about 1 min 45 s, and the model needs about 1.5 GB of GPU memory while scanning.
+- Turbo returns long segments, so each segment is now split into sentences using word timestamps. This keeps learned ad phrases and ad edges working as before, with word-accurate times. Checked on two real episodes: every ad found by `small.en` was found again, within 3 seconds.
+- New setting `WHISPER_LANGUAGE` (default `en`). Set it empty to let the model detect the language.
 
 ### v0.0.26 (2026-12-05)
 - The ad scanner frees its Whisper model after 10 minutes with no scans (#59). On a GPU this gives back about three quarters of the memory it held around the clock (measured: 394 MiB loaded, 106 MiB after). The next scan loads the model again, which takes a few seconds. The CUDA context (about 100 MiB) stays until the app restarts, so the app still shows in `nvidia-smi`. Set `WHISPER_IDLE_MINUTES` to change the wait, or `0` to keep the model loaded.
@@ -279,7 +285,7 @@ services:
       TZ: "America/Los_Angeles"
       NVIDIA_VISIBLE_DEVICES: "all"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility"
-      WHISPER_MODEL: "small.en"
+      WHISPER_MODEL: "large-v3-turbo"
       WHISPER_DEVICE: "cuda"
       WHISPER_COMPUTE: "int8"
       REFRESH_MINUTES: "30"
@@ -294,7 +300,8 @@ The app icon is in the repo at `app/static/icon.png` (256 x 256), with the vecto
 ### Settings
 | Variable | Default | What it does |
 |---|---|---|
-| `WHISPER_MODEL` | `small.en` | Whisper model used for transcription |
+| `WHISPER_MODEL` | `large-v3-turbo` | Whisper model used for transcription (`small.en` before v0.0.27) |
+| `WHISPER_LANGUAGE` | `en` | Language of the podcasts. Empty lets the model detect it |
 | `WHISPER_DEVICE` | `cuda` | `cuda` or `cpu` |
 | `WHISPER_COMPUTE` | `int8` | Whisper compute type |
 | `WHISPER_IDLE_MINUTES` | `10` | Free the Whisper model after this many minutes with no scans. `0` keeps it loaded |
